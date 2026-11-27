@@ -2497,12 +2497,20 @@ window.XLSX_IO = { readWorkbook, buildWorkbook };
       for (const p of E.PERSONS) {
         const sh = E.effShift(ctx, p, d);
         if (!sh) continue;
-        const S = hourIdx(d, sh.s), En = hourIdx(d, sh.e);
         const near = [E.addDays(d, -1), d, E.addDays(d, 1)];
+        const mine = hours[p] || {};
+        const here = t => !!(mine[t] && mine[t].length);
+        // 勤務分配表上手動加排的時段也算上班：班別結束後還有排到（可隔幾小時），班就延長到最後排到的那一小時；
+        // 班別開始前緊接著有排到，班就提早開始。碰到這個人前一天／隔天自己的班就停。
+        const own = new Set();
+        [E.addDays(d, -1), E.addDays(d, 1)].forEach(dd => { const o = E.effShift(ctx, p, dd); if (o) for (let t = hourIdx(dd, o.s); t < hourIdx(dd, o.e); t++) own.add(t); });
+        let S = hourIdx(d, sh.s), En = hourIdx(d, sh.e);
+        const S0 = S, E0 = En;
+        for (let t = E0, lim = hourIdx(d, 33); t < lim && !own.has(t); t++) if (here(t)) En = t + 1;
+        for (let t = S0 - 1, lim = hourIdx(d, 0); t >= lim && !own.has(t) && here(t); t--) S = t;
         const leaves = partialLeaves(ctx, p, near).map(([c, e]) => [c, e]).concat(teachingSlots(ctx, p, near));
         for (const [a, b] of otWindows(S, En)) {
           const cut = leaves.filter(([c, e]) => e > a && c < b).map(([c, e]) => [c, e]);
-          const mine = hours[p] || {};
           for (let t = a; t < b; t++) if (!mine[t] || !mine[t].length) cut.push([t, t + 1]);
           for (const [x, y] of subtract(a, b, cut)) out.push({ code: p, start: x, hours: y - x, shift: { s: S, e: En, code: sh.code }, cut: cut.length > 0 });
         }
@@ -2761,7 +2769,7 @@ function cfbMini(stream){
   return out;
 }
 </script>
-<script>window.APP_VERSION = 'v1.15';
+<script>window.APP_VERSION = 'v1.16';
 window.App = { views: {}, hooks: [], ready: [] };
 </script>
 <script>/* 班表111 — 在班、加班、備份與舊資料搬移 */
